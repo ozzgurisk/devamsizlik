@@ -751,18 +751,38 @@ function onizlemeGoster(sh, dersler) {
   };
 }
 
+const AI_ISTEMI = `Ekteki görsel benim haftalık üniversite ders programım. Bunu aşağıdaki JSON biçimine çevir ve SADECE JSON'u yaz, başka açıklama ekleme:
+
+{"dersler":[{"ad":"Ders adı","limit":0,"saatler":[{"gun":1,"baslangic":"09:20","bitis":"12:10","saat":3}]}]}
+
+Kurallar:
+- gun: 1=Pazartesi, 2=Salı, 3=Çarşamba, 4=Perşembe, 5=Cuma, 6=Cumartesi, 7=Pazar
+- Saatler 24 saat biçiminde (SS:DD)
+- Aynı dersin aynı gündeki ardışık saatlerini tek blokta birleştir (09:20-10:10, 10:20-11:10, 11:20-12:10 → 09:20-12:10, saat 3)
+- saat = o blokta kaç ders saati olduğu
+- Aynı dersin farklı günlerdeki blokları aynı dersin "saatler" listesine girsin
+- Ders adını kullan, ders kodunu ekleme; sadece kod varsa kodu kullan
+- Lab / uygulama ayrı yazılmışsa ayrı ders yap ve adının sonuna " Lab" ekle
+- limit: devamsızlık sınırı (ders saati). Bilmiyorsan haftalık saat × 14 × 0,3 hesapla ve aşağı yuvarla`;
+
 function iceAktarFormu() {
   const ornek = JSON.stringify({ dersler: [{ ad: 'Sinyaller ve Sistemler', limit: 12, saatler: [{ gun: 1, baslangic: '09:20', bitis: '12:10', saat: 3 }] }] }, null, 1);
-  const sh = sheetAc(`<h3>Toplu içe aktar</h3>
-    <div class="ipucu" style="margin-bottom:12px">Ders programının fotoğrafını Claude'a at ve
-      "bunu devamsızlık uygulamasının JSON biçimine çevir" de. Gelen metni buraya yapıştır.
-      Günler: 1 = Pazartesi … 7 = Pazar.</div>
+  const sh = sheetAc(`<h3>JSON ile içe aktar</h3>
+    <div class="ipucu" style="margin-bottom:10px">1) Aşağıdaki butonla istemi kopyala.<br>
+      2) ChatGPT, Gemini ya da Claude'a ders programının fotoğrafıyla birlikte yapıştır.<br>
+      3) Gelen cevabı aşağıdaki kutuya yapıştır.</div>
+    <button class="buton ikincil" id="jKopyala" style="margin:0 0 12px">İstemi kopyala</button>
     <textarea class="girdi" id="jMetin" placeholder='${esc(ornek)}'></textarea>
     <label class="onay-kutusu"><input type="checkbox" id="jTemizle"> Önce mevcut programı ve kayıtları sil</label>
     <button class="buton ana" id="jAktar">İçe aktar</button>`);
+  sh.querySelector('#jKopyala').onclick = async () => {
+    try { await navigator.clipboard.writeText(AI_ISTEMI); toast('İstem kopyalandı'); }
+    catch (e) { sh.querySelector('#jMetin').value = AI_ISTEMI; toast('Kopyalanamadı, istemi kutuya yazdım; oradan kopyala', 'hata'); }
+  };
   sh.querySelector('#jAktar').onclick = async () => {
     let veri;
-    try { veri = JSON.parse(sh.querySelector('#jMetin').value); } catch (e) { toast('JSON okunamadı', 'hata'); return; }
+    const ham = sh.querySelector('#jMetin').value.replace(/^\s*```(?:json)?/i, '').replace(/```\s*$/, '').trim();
+    try { veri = JSON.parse(ham); } catch (e) { toast('JSON okunamadı', 'hata'); return; }
     const temizle = sh.querySelector('#jTemizle').checked;
     if (temizle && !(await onayla('Tüm dersler ve devamsızlık kayıtları silinip yenileri eklensin mi?', 'Evet, sıfırla'))) return;
     sheetKapat();
