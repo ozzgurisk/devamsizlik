@@ -145,6 +145,23 @@
   .onay-kutusu { display: flex; gap: 10px; align-items: center; font-size: 15px; margin: 8px 0; }
   .onay-kutusu input { width: 22px; height: 22px; accent-color: var(--pembe); }
 
+  .foto-sec { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+    border: 2px dashed var(--toz2); border-radius: 22px; padding: 28px 16px; background: #fff; cursor: pointer;
+    font-weight: 800; color: var(--pembe-koyu); text-align: center; }
+  .foto-sec span { font-weight: 600; font-size: 13px; color: var(--soluk); }
+  .foto-sec input { display: none; }
+  .yukleniyor-kutu { text-align: center; padding: 30px 10px; color: var(--soluk); }
+  .yukleniyor-kutu .halka { width: 44px; height: 44px; border-radius: 50%; border: 4px solid var(--toz); border-top-color: var(--pembe);
+    margin: 0 auto 14px; animation: don 0.9s linear infinite; }
+  .onizleme-ders { background: #fff; border-radius: 18px; padding: 12px 14px; margin-bottom: 10px; box-shadow: var(--golge); }
+  .onizleme-ders .ust { display: flex; align-items: center; gap: 10px; }
+  .onizleme-ders .ust b { flex: 1; min-width: 0; }
+  .onizleme-ders .saatler { font-size: 13px; color: var(--soluk); margin: 6px 0 0 24px; line-height: 1.5; }
+  .onizleme-ders .limit { display: flex; align-items: center; gap: 8px; margin: 8px 0 0 24px; font-size: 13px; color: var(--soluk); }
+  .onizleme-ders .limit input { width: 64px; padding: 6px 8px; border-radius: 10px; border: 2px solid var(--cizgi); font-size: 16px; text-align: center; }
+  .onizleme-ders .cikar { width: 30px; height: 30px; border-radius: 10px; background: #F8EEF1; color: var(--soluk); font-size: 13px; }
+  .onizleme-ders.cikarildi { opacity: .4; }
+
   /* ---------- alt menü ---------- */
   nav.alt { position: fixed; left: 0; right: 0; bottom: 0; z-index: 6;
     padding: 8px 18px calc(var(--alt) + 8px); background: rgba(255,255,255,.88);
@@ -217,9 +234,10 @@
     <div id="programAlani"></div>
     <h2>Dersler</h2>
     <div id="derslerAlani"></div>
-    <button class="buton ana" id="dersEkleBtn">+ Ders ekle</button>
+    <button class="buton ana" id="fotoBtn">Fotoğraftan program yükle</button>
+    <button class="buton ikincil" id="dersEkleBtn">+ Ders ekle</button>
     <button class="buton ikincil" id="slotEkleBtn">+ Ders saati ekle</button>
-    <button class="buton sade" id="iceAktarBtn">Toplu içe aktar (JSON)</button>
+    <button class="buton sade" id="iceAktarBtn">JSON ile içe aktar</button>
   </section>
 
   <section id="sayfa-ayarlar" class="sayfa">
@@ -486,7 +504,7 @@ function cizProgram() {
           <button class="sil" data-slot-sil="${p.id}" aria-label="Sil">✕</button></div>`; }).join('')}</div>`;
   }
   $('#programAlani').innerHTML = programVar ? html :
-    `<div class="kart bos"><b>Program boş</b>Önce ders ekle, sonra ders saatlerini gir.</div>`;
+    `<div class="kart bos"><b>Program boş</b>Ders programının fotoğrafını yükle ya da dersleri elle ekle.</div>`;
 
   $('#derslerAlani').innerHTML = durum.dersler.length ? `<div class="kart">${durum.dersler.map(d => `
       <div class="slot"><span class="nokta" style="background:${esc(d.renk)}"></span>
@@ -649,6 +667,90 @@ function slotFormu(p) {
   };
 }
 
+function resimKucult(dosya, enBuyuk = 2000) {
+  return new Promise((coz, reddet) => {
+    const url = URL.createObjectURL(dosya);
+    const img = new Image();
+    img.onload = () => {
+      const k = Math.min(1, enBuyuk / Math.max(img.width, img.height));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url);
+      coz(c.toDataURL('image/jpeg', 0.85).split(',')[1]);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reddet(new Error('Görsel açılamadı')); };
+    img.src = url;
+  });
+}
+
+function fotoFormu() {
+  const sh = sheetAc(`<h3>Fotoğraftan program</h3>
+    <div class="ipucu" style="margin-bottom:14px">Ders programının fotoğrafını ya da ekran görüntüsünü seç. Dersleri ve saatleri okuyup sana gösteririm, onaylarsan programa eklerim.</div>
+    <label class="foto-sec">Fotoğraf seç<span>Galeri, kamera ya da ekran görüntüsü</span>
+      <input type="file" accept="image/*" id="fotoGirdi"></label>
+    <div id="fotoSonuc"></div>`);
+  sh.querySelector('#fotoGirdi').addEventListener('change', async e => {
+    const dosya = e.target.files && e.target.files[0];
+    if (!dosya) return;
+    const sonuc = sh.querySelector('#fotoSonuc');
+    sh.querySelector('.foto-sec').classList.add('gizli');
+    sonuc.innerHTML = `<div class="yukleniyor-kutu"><div class="halka"></div>Program okunuyor…<br><span style="font-size:13px">10-30 saniye sürebilir</span></div>`;
+    try {
+      const resim = await resimKucult(dosya);
+      const v = await api('fotoOku', { resim, mime: 'image/jpeg' });
+      onizlemeGoster(sh, v.dersler);
+    } catch (err) {
+      sonuc.innerHTML = `<div class="ipucu" style="color:var(--kirmizi);margin:14px 4px">${esc(err.message === 'Failed to fetch' ? 'İnternet bağlantısı yok' : err.message)}</div>`;
+      sh.querySelector('.foto-sec').classList.remove('gizli');
+      e.target.value = '';
+    }
+  });
+}
+
+function onizlemeGoster(sh, dersler) {
+  const programVar = durum && durum.program.length > 0;
+  dersler.forEach((d, i) => {
+    d.renk = RENKLER[i % RENKLER.length];
+    const haftalik = d.saatler.reduce((s, x) => s + x.saat, 0);
+    d.limit = Math.floor(haftalik * 14 * 0.3);
+  });
+  const cikarilan = new Set();
+  sh.querySelector('#fotoSonuc').innerHTML = `
+    <div style="font-weight:800;margin:4px 4px 10px">${dersler.length} ders bulundu. Kontrol et:</div>
+    ${dersler.map((d, i) => `<div class="onizleme-ders" data-i="${i}">
+      <div class="ust"><span class="nokta" style="background:${d.renk}"></span><b>${esc(d.ad)}</b>
+        <button class="cikar" data-cikar="${i}" aria-label="Çıkar">✕</button></div>
+      <div class="saatler">${d.saatler.map(s => `${GUN_KISA[s.gun]} ${s.baslangic}–${s.bitis} · ${s.saat} saat`).join('<br>')}</div>
+      <label class="limit">Devamsızlık sınırı <input type="number" inputmode="numeric" min="0" value="${d.limit}" data-limit="${i}"> saat</label>
+    </div>`).join('')}
+    <div class="ipucu" style="margin:2px 4px 8px">Sınırlar haftalık saat × 14 hafta × %30 ile tahmin edildi; bölümünün kuralı farklıysa düzelt. Yanlış okunan bir şey olursa sonradan Program'dan düzenleyebilirsin.</div>
+    ${programVar ? `<label class="onay-kutusu"><input type="checkbox" id="fTemizle"> Mevcut programı ve kayıtları sil</label>` : ''}
+    <button class="buton ana" id="fEkle">Programa ekle</button>
+    <button class="buton sade" id="fTekrar">Başka fotoğraf dene</button>`;
+  sh.querySelectorAll('[data-cikar]').forEach(b => b.onclick = () => {
+    const i = Number(b.dataset.cikar);
+    const kart = sh.querySelector(`.onizleme-ders[data-i="${i}"]`);
+    if (cikarilan.has(i)) { cikarilan.delete(i); kart.classList.remove('cikarildi'); b.textContent = '✕'; }
+    else { cikarilan.add(i); kart.classList.add('cikarildi'); b.textContent = '↺'; }
+  });
+  sh.querySelector('#fTekrar').onclick = fotoFormu;
+  sh.querySelector('#fEkle').onclick = async () => {
+    const secilen = dersler.filter((d, i) => !cikarilan.has(i)).map(d => {
+      const i = dersler.indexOf(d);
+      return { ad: d.ad, renk: d.renk, limit: Number(sh.querySelector(`[data-limit="${i}"]`).value) || 0, saatler: d.saatler };
+    });
+    if (!secilen.length) { toast('Eklenecek ders kalmadı', 'hata'); return; }
+    const temizleKutu = sh.querySelector('#fTemizle');
+    const temizle = !!(temizleKutu && temizleKutu.checked);
+    if (temizle && !(await onayla('Tüm dersler ve devamsızlık kayıtları silinip yenileri eklensin mi?', 'Evet, sıfırla'))) return;
+    sheetKapat();
+    gonder('iceAktar', { veri: { dersler: secilen }, temizle }).then(() => toast('Program yüklendi'), () => {});
+  };
+}
+
 function iceAktarFormu() {
   const ornek = JSON.stringify({ dersler: [{ ad: 'Sinyaller ve Sistemler', limit: 12, saatler: [{ gun: 1, baslangic: '09:20', bitis: '12:10', saat: 3 }] }] }, null, 1);
   const sh = sheetAc(`<h3>Toplu içe aktar</h3>
@@ -763,6 +865,7 @@ $('#yenileBtn').onclick = () => yenile();
 $('#dersEkleBtn').onclick = () => dersFormu(null);
 $('#slotEkleBtn').onclick = () => slotFormu(null);
 $('#iceAktarBtn').onclick = iceAktarFormu;
+$('#fotoBtn').onclick = fotoFormu;
 $('#bildirimAcBtn').onclick = bildirimAc;
 $('#testBtn').onclick = () => gonder('testBildirim').then(v => {
   const t = v && v.test;
